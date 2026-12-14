@@ -1,0 +1,107 @@
+// 程序 3：GPU 上怎么计时 —— 先故意用错（只量到「排队」），再用 CUDA 事件；然后拆解每一段、对比锁页内存、FP32 vs FP16
+// 用法：./build/timing_trt FP32的engine [FP16的engine]
+#include <cstdio>
+#include <opencv2/imgcodecs.hpp>
+#include "bench.h"          // 第 17 课的 Clock、ms_since、stats、print_stats
+#include "trt_detector.h"
+
+// 跑 n 帧，收集每一段的耗时
+struct Series { std::vector<double> pre, h2d, infer, d2h, post, total; };
+Series run(TrtDetector& det, const cv::Mat& img, int n) {
+    Series s;
+    TrtTiming tm;
+    for (int k = 0; k < n; ++k) {
+        det.detect(img, 0.25f, 0.45f, &tm);
+        s.pre.push_back(tm.pre); s.h2d.push_back(tm.h2d); s.infer.push_back(tm.infer);
+        s.d2h.push_back(tm.d2h); s.post.push_back(tm.post); s.total.push_back(tm.total);
+    }
+    return s;
+}
+void print_series(const char* title, const Series& s) {
+    std::printf("%s\n", title);
+    print_stats("预处理（CPU）", stats(s.pre));
+    print_stats("拷入 H2D（GPU 事件）", stats(s.h2d));
+    print_stats("推理（GPU 事件）", stats(s.infer));
+    print_stats("拷出 D2H（GPU 事件）", stats(s.d2h));
+    print_stats("后处理（CPU）", stats(s.post));
+    print_stats("端到端合计", stats(s.total));
+}
+
+int main(int argc, char** argv) {
+    std::string fp32 = argc > 1 ? argv[1] : "models/yolov8n_fp32.engine";
+    std::string fp16 = argc > 2 ? argv[2] : "";
+    cv::Mat img = cv::imread("models/bus.jpg");
+    TrtDetector det(fp32);
+    cudaStream_t s = det.stream();
+
+    // ---------- ① 写错：用 CPU 时钟直接量 enqueueV3 ----------
+    preprocess(img, det.input_size(), det.host_input());
+    CUDA_CHECK(cudaMemcpy(det.input_device(), det.host_input(), det.input_bytes(), cudaMemcpyHostToDevice));
+    std::printf("① 推理这一步，三种量法（各量 5 次，毫秒）\n   %-34s", "CPU 时钟包住 enqueueV3（写错）");
+    for (int k = 0; k < 5; ++k) {
+        auto t = Clock::now();
+        det.context()->enqueueV3(s);           // 只是把活排进流里就返回了
+        std::printf("%7.3f ", ms_since(t));
+        CUDA_CHECK(cudaStreamSynchronize(s));  // 不计时，只是把这次的活清掉
+    }
+    std::printf("\n   %-34s", "CPU 时钟 + 同步（修好 1）");
+    for (int k = 0; k < 5; ++k) {
+        auto t = Clock::now();
+        det.context()->enqueueV3(s);
+        CUDA_CHECK(cudaStreamSynchronize(s));  // 等 GPU 真正算完再停表
+        std::printf("%7.3f ", ms_since(t));
+    }
+    std::printf("\n   %-34s", "CUDA 事件（修好 2）");
+    CudaEvent a, b;
+    for (int k = 0; k < 5; ++k) {
+        a.record(s);
+        det.context()->enqueueV3(s);
+        b.record(s);
+        CUDA_CHECK(cudaEventSynchronize(b.get()));   // cudaEventSynchronize(事件)：等到这个事件「发生」了
+        std::printf("%7.3f ", CudaEvent::ms(a, b));
+    }
+    std::printf("\n\n");
+
+    // ---------- ② 预热：新建一个检测器，看前 8 帧 ----------
+    {
+        TrtDetector cold(fp32);
+        TrtTiming tm;
+        std::printf("② 新加载的 engine，前 8 帧端到端（毫秒）：");
+        for (int k = 0; k < 8; ++k) { cold.detect(img, 0.25f, 0.45f, &tm); std::printf("%.2f ", tm.total); }
+        std::printf("\n   其中第 1 帧推理 %.2f ms\n\n", tm.infer);
+    }
+
+    // ---------- ③ 拆解：预热 20 帧后跑 300 帧 ----------
+    run(det, img, 20);
+    Series s32 = run(det, img, 300);
+    print_series("③ FP32 engine，锁页内存，300 帧（毫秒）", s32);
+
+    // ---------- ④ 普通内存 vs 锁页内存：只看两次拷贝，交替测量 ----------
+    TrtDetector pageable(fp32, false);
+    run(pageable, img, 20);
+    std::vector<double> h_pin, h_pag, d_pin, d_pag;
+    for (int k = 0; k < 200; ++k) {
+        Series a1 = run(det, img, 1), b1 = run(pageable, img, 1);
+        h_pin.push_back(a1.h2d[0]); d_pin.push_back(a1.d2h[0]);
+        h_pag.push_back(b1.h2d[0]); d_pag.push_back(b1.d2h[0]);
+    }
+    double in_mb = det.input_bytes() / 1e6, out_mb = det.output_bytes() / 1e6;
+    std::printf("\n④ 主机内存类型对拷贝的影响（交替各 200 次；输入 %.1f MB，输出 %.1f MB）\n", in_mb, out_mb);
+    print_stats("H2D 锁页内存", stats(h_pin));
+    print_stats("H2D 普通内存", stats(h_pag));
+    print_stats("D2H 锁页内存", stats(d_pin));
+    print_stats("D2H 普通内存", stats(d_pag));
+    std::printf("  按 P50 折算带宽：H2D 锁页 %.1f GB/s，普通 %.1f GB/s\n",
+                in_mb / stats(h_pin).p50, in_mb / stats(h_pag).p50);
+
+    // ---------- ⑤ FP16 engine ----------
+    if (!fp16.empty()) {
+        TrtDetector det16(fp16);
+        run(det16, img, 20);
+        Series s16 = run(det16, img, 300);
+        std::printf("\n");
+        print_series("⑤ FP16 engine，锁页内存，300 帧（毫秒）", s16);
+        std::printf("  推理 P50：FP32 %.2f ms → FP16 %.2f ms（%.2f 倍）\n", stats(s32.infer).p50, stats(s16.infer).p50,
+                    stats(s32.infer).p50 / stats(s16.infer).p50);
+    }
+}
