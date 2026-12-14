@@ -1,26 +1,55 @@
-// 程序 3：GPU 上怎么计时 —— 先故意用错（只量到「排队」），再用 CUDA 事件；然后拆解每一段、对比锁页内存、FP32 vs FP16
+// GPU 上怎么计时 —— 先故意用错（只量到「排队」），再用 CUDA 事件；然后拆解每一段、对比锁页内存、FP32 vs FP16、CPU vs GPU 预处理
 // 用法：./build/timing_trt FP32的engine [FP16的engine]
 #include <cstdio>
 #include <opencv2/imgcodecs.hpp>
 #include "bench.h"          // 第 17 课的 Clock、ms_since、stats、print_stats
+#include <memory>
+#include <nvml.h>
 #include "trt_detector.h"
 
+// 读 GPU 当前的 SM 频率（MHz），用 NVML（nvidia-smi 背后的库）；读不到返回 0
+unsigned sm_clock_mhz() {
+    static bool ok = nvmlInit_v2() == NVML_SUCCESS;
+    static nvmlDevice_t dev{};
+    static bool got = ok && nvmlDeviceGetHandleByIndex_v2(0, &dev) == NVML_SUCCESS;
+    unsigned mhz = 0;
+    if (got) nvmlDeviceGetClockInfo(dev, NVML_CLOCK_SM, &mhz);
+    return mhz;
+}
+
+// 笔记本 GPU 闲下来几百毫秒就会降频；直接开始计时，前面几百帧会落在低频上（见 docs/pitfalls.md）
+// → 正式测量前先连续推理 sec 秒，把频率拉起来，并打印预热前后的 SM 频率
+template <class Det>
+void warm_gpu(Det& det, const cv::Mat& img, double sec) {
+    unsigned before = sm_clock_mhz();
+    auto t0 = Clock::now();
+    while (ms_since(t0) < sec * 1000) det.detect(img, 0.25f, 0.45f);
+    std::printf("  （先连续推理 %.0f 秒预热 GPU：SM 频率 %u → %u MHz）\n", sec, before, sm_clock_mhz());
+}
+
 // 跑 n 帧，收集每一段的耗时
-struct Series { std::vector<double> pre, h2d, infer, d2h, post, total; };
+struct Series {
+    std::vector<double> pre, h2d, pre_gpu, infer, d2h, post, total;
+    void add(const TrtTiming& t) {
+        pre.push_back(t.pre); h2d.push_back(t.h2d); pre_gpu.push_back(t.pre_gpu); infer.push_back(t.infer);
+        d2h.push_back(t.d2h); post.push_back(t.post); total.push_back(t.total);
+    }
+};
 Series run(TrtDetector& det, const cv::Mat& img, int n) {
     Series s;
     TrtTiming tm;
     for (int k = 0; k < n; ++k) {
         det.detect(img, 0.25f, 0.45f, &tm);
-        s.pre.push_back(tm.pre); s.h2d.push_back(tm.h2d); s.infer.push_back(tm.infer);
-        s.d2h.push_back(tm.d2h); s.post.push_back(tm.post); s.total.push_back(tm.total);
+        s.add(tm);
     }
     return s;
 }
 void print_series(const char* title, const Series& s) {
+    bool gpu_pre = stats(s.pre_gpu).p50 > 0.01;   // CPU 预处理时这一段只是两个相邻事件，约等于 0，不打印
     std::printf("%s\n", title);
-    print_stats("预处理（CPU）", stats(s.pre));
-    print_stats("拷入 H2D（GPU 事件）", stats(s.h2d));
+    print_stats(gpu_pre ? "预处理-拷进锁页内存（CPU）" : "预处理（CPU）", stats(s.pre));
+    print_stats(gpu_pre ? "拷入 H2D 原图（GPU 事件）" : "拷入 H2D（GPU 事件）", stats(s.h2d));
+    if (gpu_pre) print_stats("预处理 kernel（GPU 事件）", stats(s.pre_gpu));
     print_stats("推理（GPU 事件）", stats(s.infer));
     print_stats("拷出 D2H（GPU 事件）", stats(s.d2h));
     print_stats("后处理（CPU）", stats(s.post));
@@ -122,20 +151,51 @@ int main(int argc, char** argv) {
     if (!fp16.empty()) {
         TrtDetector det16(fp16);
         run(det16, img, 20);
-        run(det, img, 20);
-        Series a32, a16;
-        for (int k = 0; k < 300; ++k) {
-            Series x = run(det, img, 1), y = run(det16, img, 1);
-            a32.pre.push_back(x.pre[0]); a32.h2d.push_back(x.h2d[0]); a32.infer.push_back(x.infer[0]);
-            a32.d2h.push_back(x.d2h[0]); a32.post.push_back(x.post[0]); a32.total.push_back(x.total[0]);
-            a16.pre.push_back(y.pre[0]); a16.h2d.push_back(y.h2d[0]); a16.infer.push_back(y.infer[0]);
-            a16.d2h.push_back(y.d2h[0]); a16.post.push_back(y.post[0]); a16.total.push_back(y.total[0]);
-        }
         std::printf("\n");
+        warm_gpu(det, img, 3);
+        Series a32, a16;
+        TrtTiming t;
+        std::vector<double> clk;
+        for (int k = 0; k < 300; ++k) {
+            det.detect(img, 0.25f, 0.45f, &t);   a32.add(t);
+            det16.detect(img, 0.25f, 0.45f, &t); a16.add(t);
+            if (k % 10 == 0) clk.push_back(sm_clock_mhz());
+        }
+        Stats c = stats(clk);
         print_series("⑤ FP32 / FP16 逐帧交替各 300 帧 —— FP32（毫秒）", a32);
         print_series("   FP16（毫秒）", a16);
-        std::printf("  交替测量下推理 P50：FP32 %.2f ms → FP16 %.2f ms（%.2f 倍）；端到端 P50：%.2f → %.2f ms（%.2f 倍）\n",
+        std::printf("  交替测量下推理 P50：FP32 %.2f ms → FP16 %.2f ms（%.2f 倍）；端到端 P50：%.2f → %.2f ms（%.2f 倍）"
+                    "；测量期间 SM 频率 P50 %.0f MHz（%.0f~%.0f）\n",
                     stats(a32.infer).p50, stats(a16.infer).p50, stats(a32.infer).p50 / stats(a16.infer).p50,
-                    stats(a32.total).p50, stats(a16.total).p50, stats(a32.total).p50 / stats(a16.total).p50);
+                    stats(a32.total).p50, stats(a16.total).p50, stats(a32.total).p50 / stats(a16.total).p50,
+                    c.p50, c.min, c.max);
+    }
+
+    // ---------- ⑥ 预处理放到 GPU 上：四种组合逐帧轮流跑（FP32/FP16 × CPU/GPU 预处理） ----------
+    {
+        auto e32 = std::make_shared<TrtEngine>(fp32);
+        std::vector<std::pair<std::string, std::unique_ptr<TrtDetector>>> cfgs;
+        cfgs.emplace_back("FP32 + CPU 预处理", std::make_unique<TrtDetector>(e32, TrtOptions{true, false}));
+        cfgs.emplace_back("FP32 + GPU 预处理", std::make_unique<TrtDetector>(e32, TrtOptions{true, true}));
+        if (!fp16.empty()) {
+            auto e16 = std::make_shared<TrtEngine>(fp16);
+            cfgs.emplace_back("FP16 + CPU 预处理", std::make_unique<TrtDetector>(e16, TrtOptions{true, false}));
+            cfgs.emplace_back("FP16 + GPU 预处理", std::make_unique<TrtDetector>(e16, TrtOptions{true, true}));
+        }
+        for (auto& c : cfgs) run(*c.second, img, 20);
+        std::printf("\n⑥ 预处理放到 GPU 上（%zu 种组合逐帧轮流，各 300 帧，毫秒）\n", cfgs.size());
+        warm_gpu(*cfgs[0].second, img, 3);
+        std::vector<Series> res(cfgs.size());
+        TrtTiming t;
+        std::vector<double> clk;
+        for (int k = 0; k < 300; ++k) {
+            for (size_t j = 0; j < cfgs.size(); ++j) { cfgs[j].second->detect(img, 0.25f, 0.45f, &t); res[j].add(t); }
+            if (k % 10 == 0) clk.push_back(sm_clock_mhz());
+        }
+        Stats c = stats(clk);
+        for (size_t j = 0; j < cfgs.size(); ++j) print_series(("  [" + cfgs[j].first + "]").c_str(), res[j]);
+        std::printf("  端到端 P50 汇总：");
+        for (size_t j = 0; j < cfgs.size(); ++j) std::printf("%s%s %.2f ms", j ? "；" : "", cfgs[j].first.c_str(), stats(res[j].total).p50);
+        std::printf("；测量期间 SM 频率 P50 %.0f MHz（%.0f~%.0f）\n", c.p50, c.min, c.max);
     }
 }

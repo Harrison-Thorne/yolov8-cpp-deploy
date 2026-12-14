@@ -94,6 +94,9 @@ public:
     }
 
     // ---------- 第 3 段：后处理 ----------
+    std::vector<Box> postprocess(const float* out, const LetterboxInfo& lb, const PostCfg& cfg) const {
+        return ::postprocess(out, n_, nc_, lb, cfg);
+    }
     std::vector<Box> postprocess(const float* out, const LetterboxInfo& lb, float conf = 0.25f, float iou_thr = 0.45f) const {
         return ::postprocess(out, n_, nc_, lb, conf, iou_thr);
     }
@@ -101,6 +104,12 @@ public:
     // 三段串起来；blob_ 是成员 → 这个函数不是线程安全的（两个线程同时调会抢同一个缓冲区）
     // tm 不为空时，顺便记下三段各花多少毫秒
     std::vector<Box> detect(const cv::Mat& bgr, float conf = 0.25f, float iou_thr = 0.45f, Timing* tm = nullptr) {
+        PostCfg cfg;
+        cfg.conf = conf;
+        cfg.iou = iou_thr;
+        return detect(bgr, cfg, tm);
+    }
+    std::vector<Box> detect(const cv::Mat& bgr, const PostCfg& cfg, Timing* tm = nullptr) {
         using clk = std::chrono::steady_clock;
         auto ms = [](clk::time_point a, clk::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
         auto t0 = clk::now();
@@ -108,7 +117,7 @@ public:
         auto t1 = clk::now();
         Ort::Value out = infer(blob_);
         auto t2 = clk::now();
-        std::vector<Box> boxes = postprocess(out.GetTensorData<float>(), lb, conf, iou_thr);
+        std::vector<Box> boxes = postprocess(out.GetTensorData<float>(), lb, cfg);
         auto t3 = clk::now();
         if (tm) *tm = {ms(t0, t1), ms(t1, t2), ms(t2, t3)};
         return boxes;
