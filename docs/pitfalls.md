@@ -76,15 +76,15 @@
 
 ### 8. 只用 CPU 时钟包住 `enqueueV3`，测不准
 
-- **现象**：用 `steady_clock` 包住 `enqueueV3`，测得推理 P50 1.63 ms；CUDA event 测到的是 2.87 ms，少算了 43%。第 1 次调用测到 107.27 ms，又大得离谱（[`results/timing_trt.txt`](../results/timing_trt.txt) ①）。
-- **原因**：`enqueueV3` 是异步的，只负责把任务排进 CUDA 流，返回时 GPU 很可能还没算完，所以 CPU 时钟只量到了排队这一段。第 1 次调用的 107 ms 是懒初始化的开销，不是推理本身。
-- **修法**：要么在 enqueue 之后 `cudaStreamSynchronize` 再停表（测得 2.92 ms），要么在流里前后各插一个 CUDA event（测得 2.87 ms），量的是 GPU 上的真实时间。计时之前先预热。
+- **现象**：用 `steady_clock` 包住 `enqueueV3`，测得推理 P50 1.82 ms；CUDA event 测到的是 3.00 ms，少算了 39%。第 1 次调用测到 113.6 ms，又大得离谱（[`results/timing_trt.txt`](../results/timing_trt.txt) ①）。
+- **原因**：`enqueueV3` 是异步的，只负责把任务排进 CUDA 流，返回时 GPU 很可能还没算完，所以 CPU 时钟只量到了排队这一段。第 1 次调用的 113.6 ms 是懒初始化的开销，不是推理本身。
+- **修法**：要么在 enqueue 之后 `cudaStreamSynchronize` 再停表（测得 3.06 ms），要么在流里前后各插一个 CUDA event（测得 3.00 ms），量的是 GPU 上的真实时间。计时之前先预热。
 
 ### 9. FP32 和 FP16 分两段各跑 300 帧，加速比在 1.02 到 2.45 倍之间乱跳
 
 - **现象**：先连跑 300 帧 FP32，再连跑 300 帧 FP16。同一对 engine 测了 4 次，加速比分别是 1.02、2.45、1.70、1.68 倍（[`results/fp16_sequential_runs.txt`](../results/fp16_sequential_runs.txt)）。
 - **原因**：笔记本 GPU 会根据负载和温度动态升降频，WSL 下也没法锁频。前后两段测量可能正好处在不同的频率状态。
-- **修法**：改成逐帧交替测量，一帧 FP32、一帧 FP16，两边受到的干扰相同。改了以后连跑 3 次，加速比是 1.65、1.66、1.65 倍（[`results/timing_trt_repeat.txt`](../results/timing_trt_repeat.txt)）。锁页内存和普通内存的对比（`timing_trt` ④）、两种预处理写法的对比（`breakdown` ②），也都是用的交替测量。
+- **修法**：改成逐帧交替测量，一帧 FP32、一帧 FP16，两边受到的干扰相同。改了以后连跑 5 次，加速比是 1.56、1.39、1.61、1.61、1.61 倍（[`results/timing_trt_repeat.txt`](../results/timing_trt_repeat.txt)）。那次 1.39 倍是测量期间 GPU 降了频，交替测量也挡不住，见第 13 条。锁页内存和普通内存的对比（`timing_trt` ④）、两种预处理写法的对比（`breakdown` ②），也都是用的交替测量。
 
 ### 10. 每个检测器各建一个 TensorRT logger，结果收到一串警告
 
@@ -96,12 +96,33 @@
 
 ### 11. 计算结果没人用，Release 编译时整段代码被删掉
 
-- **现象**：2 亿次取余求和，计时结果是 0.000 ms；把结果「用掉」之后，变成 244.0 ms（[`results/clocks.txt`](../results/clocks.txt) ②）。
+- **现象**：2 亿次取余求和，计时结果是 0.000 ms；把结果「用掉」之后，变成 255.8 ms（[`results/clocks.txt`](../results/clocks.txt) ②）。
 - **原因**：编译器发现结果没人读，在 `-O3` 下把整个循环优化掉了。
 - **修法**：用 `do_not_optimize()` 告诉编译器这个值被用到了。它是一条空的内联汇编，带 `"memory"` 约束，本身不产生任何指令，但优化器不敢再删这段计算（[`apps/perf/clocks.cpp`](../apps/perf/clocks.cpp)）。
 
 ### 12. 用 `std::clock()` 量多线程程序
 
-- **现象**：ORT 开 2 个线程，推理一次的墙钟时间是 99.3 ms，`std::clock()` 却是 200.9 ms。推理完再 sleep 100 ms，`clock()` 又多出了大约 96 ms（[`results/clocks.txt`](../results/clocks.txt) ③）。
-- **原因**：`std::clock()` 统计的是整个进程所有线程加起来的 CPU 时间，不是墙钟时间。sleep 期间多出来的那部分，是 ORT 工作线程在自旋等下一个任务。关掉自旋（`session.intra_op.allow_spinning=0`）之后，这部分就没有了，CPU 时间是 194.0 ms，但单次推理会慢一些，从 99.3 ms 变成 112.1 ms。
+- **现象**：ORT 开 2 个线程，推理一次的墙钟时间是 116.5 ms，`std::clock()` 却是 234.3 ms。推理完再 sleep 100 ms，`clock()` 是 308.3 ms，比只推理时多出了大约 74 ms（[`results/clocks.txt`](../results/clocks.txt) ③）。
+- **原因**：`std::clock()` 统计的是整个进程所有线程加起来的 CPU 时间，不是墙钟时间。sleep 期间多出来的那部分，是 ORT 工作线程在自旋等下一个任务。关掉自旋（`session.intra_op.allow_spinning=0`）之后，这部分就没有了：推理一次 CPU 时间 200.3 ms，推理完再 sleep 100 ms 是 202.0 ms。（这几个数都只量了一次，用来看「多出来」的现象足够，不适合比较开关自旋哪个推理更快。）
 - **修法**：量耗时只用 `steady_clock`。反过来，`clock()` 和墙钟时间对不上，正好可以用来发现后台还有线程在空转。
+
+### 13. 交替测量也挡不住：GPU 在测量中途降频
+
+- **现象**：第 9 条改成交替测量后，加速比多数时候稳定在 1.6 倍左右，但偶尔会掉到 1.3~1.4 倍。给 `timing_trt` 加上 GPU 频率记录后再连跑 5 次（[`results/timing_trt_repeat.txt`](../results/timing_trt_repeat.txt)）：4 次测量期间 SM 频率 P50 在 1980~2017 MHz，FP32 推理 P50 2.90~2.93 ms，加速比 1.56~1.61 倍；第 2 次 SM 频率 P50 只有 1695 MHz，FP32 推理变成 4.52 ms，加速比 1.39 倍。
+- **原因**：笔记本 GPU 的功耗和温度管理（`env.txt` 记录的跑完时 GPU 温度 81°C）。一开始以为是 GPU 闲置后降了频，于是在计时前加了 3 秒连续推理预热；预热结束时频率确实到了 2000 MHz 以上，但测量过程中仍然会掉下来，所以不只是空闲降频。FP32 推理时间涨了约 55%，SM 频率只降了约 15%，说明还有别的因素（比如显存频率，这里没有记录）。
+- **修法**：这种降频在 WSL 下没法锁频避免，能做的是让结果说得清：`timing_trt` 用 NVML（nvidia-smi 背后的库）在测量期间每 10 帧读一次 SM 频率，和结果打印在同一行；稳定性测试连跑 5 次全部列出，不挑。README 表格引用的主测量（[`results/timing_trt.txt`](../results/timing_trt.txt) ⑤）期间 SM 频率 P50 是 1987 MHz，属于正常的那一档。
+
+## GPU 预处理与 mAP 评估
+
+### 14. 手写的双线性缩放 kernel 和 `cv::resize` 对不上
+
+- **现象**：按教科书写法用浮点做双线性插值，算出来的结果和 `cv::resize` 有大量元素差 1 个灰度级（写 kernel 之前先在 CPU 上模拟了几种算法，和 OpenCV 的输出逐元素比较）。GPU 预处理要和 CPU 版（`cv::resize` + 一次遍历）生成完全相同的网络输入，这种写法不行。
+- **原因**：OpenCV 对 8 位图的 `INTER_LINEAR` 不是浮点算的：权重是 11 位定点整数（×2048），先横向算出整数中间值，纵向再按 SIMD 路径的方式右移、取整（`(mulhi(h0>>4, b0) + mulhi(h1>>4, b1) + 2) >> 2`）；源坐标越界时贴边、权重取 0。浮点写法的取整点和它不同。
+- **修法**：kernel 照着这套定点算法重写（[`src/gpu_preprocess.cu`](../src/gpu_preprocess.cu)）。在 COCO val2017 全部 5000 张图上逐元素比较：不需要缩放的 4097 张逐位一致；需要放大的 903 张里，有 0.0052% 的元素差 1 个灰度级，从不超过 1（[`results/gpu_pre_check.txt`](../results/gpu_pre_check.txt)）。COCO 里没有需要缩小的图，缩小的情况由单元测试覆盖（1920×1080、810×1080、1001×777 三种尺寸，逐位一致，[`tests/test_gpu_preprocess.cpp`](../tests/test_gpu_preprocess.cpp)）。放大时剩下的差异来自 OpenCV 哪一步取整，没有查清；对精度的影响用 mAP 验证过：GPU 预处理和 CPU 预处理的 mAP50-95 相差 0.0001（见 README）。
+
+### 15. 自己算的 mAP 要和 ultralytics 可比，有几处必须对齐
+
+- **后处理参数**：`yolo val` 用的是 conf 0.001、IoU 0.7、每个预测框允许出多个类别（multi_label）、每张图最多 300 个框，和 `yolo predict` 的默认值（conf 0.25、IoU 0.45、单类别）不同。C++ 这边用 `PostCfg::eval()` 照搬这组参数（[`include/yolo_prepost.h`](../include/yolo_prepost.h)）。
+- **类别编号**：模型输出 0~79，COCO 标注用的是 1~90 里挑出来的 80 个编号，写 JSON 时要映射回去（[`apps/eval/eval_coco.cpp`](../apps/eval/eval_coco.cpp) 里的 `COCO80_TO_91`）。
+- **打分工具**：ultralytics 打印的 mAP50-95 是 0.368（它自己的实现），用 pycocotools 给它保存的 `predictions.json` 打分是 0.3734（[`results/coco_python_val.txt`](../results/coco_python_val.txt)、[`results/coco_map_python.txt`](../results/coco_map_python.txt)）。两种算法的插值方式不同，不能混着比。这里所有结果都用同一个脚本 [`tools/coco_eval.py`](../tools/coco_eval.py)（pycocotools）打分。
+- **数据集 yaml**：ultralytics 要求 yaml 里必须有 `train` 字段，只做验证也不行，否则报 `'train' and 'val' are required in all data YAMLs`。生成 yaml 时让 `train` 指向验证集列表即可（[`tools/coco_labels.py`](../tools/coco_labels.py)）。
