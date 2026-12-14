@@ -35,6 +35,7 @@ bash scripts/get_assets.sh || { echo "拿不到模型/图片，停止"; exit 1; 
 cmake_args=(-DCMAKE_BUILD_TYPE=Release)
 [[ -n "${ORT_DIR:-}" ]] && cmake_args+=(-DORT_DIR="$ORT_DIR")
 cmake -S . -B build "${cmake_args[@]}" && cmake --build build -j || { echo "构建失败，停止"; exit 1; }
+run_step unit_tests ctest --test-dir build --output-on-failure
 HAVE_TRT=0
 [[ -x build/build_engine ]] && HAVE_TRT=1
 
@@ -71,11 +72,19 @@ if [[ $HAVE_TRT -eq 1 ]]; then
     run_step infer_trt_fp32 ./build/infer_trt models/yolov8n_fp32.engine models/bus.jpg "$R/trt_fp32_result.txt"
     if [[ -s models/yolov8n_fp16.engine ]]; then
         run_step infer_trt_fp16 ./build/infer_trt models/yolov8n_fp16.engine models/bus.jpg "$R/trt_fp16_result.txt"
+        run_step infer_trt_fp16_gpupre ./build/infer_trt models/yolov8n_fp16.engine models/bus.jpg "$R/trt_fp16_gpupre_result.txt" gpu
         run_step timing_trt ./build/timing_trt models/yolov8n_fp32.engine models/yolov8n_fp16.engine
-        # 稳定性：再完整跑 3 次，只留 FP32/FP16 对比那一行，看加速比在不同次之间差多少
-        run_step timing_trt_repeat bash -c 'for i in 1 2 3; do echo "## 第 $i 次"; ./build/timing_trt models/yolov8n_fp32.engine models/yolov8n_fp16.engine 2>&1 | grep -E "交替测量下"; done'
+        # 稳定性：再完整跑 5 次，只留两行汇总（FP32/FP16 加速比、GPU 预处理四种组合），各自带着测量期间的 GPU 频率
+        run_step timing_trt_repeat bash -c 'for i in 1 2 3 4 5; do echo "## 第 $i 次"; ./build/timing_trt models/yolov8n_fp32.engine models/yolov8n_fp16.engine 2>&1 | grep -E "交替测量下|P50 汇总"; done'
     else
         run_step timing_trt ./build/timing_trt models/yolov8n_fp32.engine
+    fi
+
+    # 多流并行吞吐：要用 COCO 的 500 张不同的图（scripts/get_coco.sh 下载）；没有数据就跳过
+    if [[ -s models/yolov8n_fp16.engine && -d datasets/coco/images/val2017 ]]; then
+        run_step pipeline_trt ./build/pipeline_trt models/yolov8n_fp16.engine datasets/coco/images/val2017 500 4
+    else
+        echo "[跳过] pipeline_trt：没有 FP16 engine 或 COCO 图片（先运行 scripts/get_coco.sh）"
     fi
 
     # trtexec 作为参照：GPU Compute Time 是 TensorRT 官方工具测的纯推理时间
@@ -93,6 +102,7 @@ W=810; H=1080
 [[ -s "$R/ort_result.txt" ]] && run_step compare_ort python3 tools/compare.py "$R/ort_result.txt" "$R/python_bus.txt" $W $H
 [[ -s "$R/trt_fp32_result.txt" ]] && run_step compare_trt_fp32 python3 tools/compare.py "$R/trt_fp32_result.txt" "$R/python_bus.txt" $W $H
 [[ -s "$R/trt_fp16_result.txt" ]] && run_step compare_trt_fp16 python3 tools/compare.py "$R/trt_fp16_result.txt" "$R/python_bus.txt" $W $H
+[[ -s "$R/trt_fp16_gpupre_result.txt" ]] && run_step compare_trt_fp16_gpupre python3 tools/compare.py "$R/trt_fp16_gpupre_result.txt" "$R/python_bus.txt" $W $H
 
 # ---------- 6. 环境信息 ----------
 {
