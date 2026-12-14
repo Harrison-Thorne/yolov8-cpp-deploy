@@ -1,0 +1,8 @@
+$ bash -c for i in 1 2 3; do echo "## 第 $i 次"; ./build/timing_trt models/yolov8n_fp32.engine models/yolov8n_fp16.engine 2>&1 | grep -E "交替测量下"; done
+
+## 第 1 次
+  交替测量下推理 P50：FP32 2.80 ms → FP16 1.70 ms（1.65 倍）；端到端 P50：6.25 → 5.13 ms（1.22 倍）
+## 第 2 次
+  交替测量下推理 P50：FP32 2.82 ms → FP16 1.70 ms（1.66 倍）；端到端 P50：6.26 → 5.16 ms（1.21 倍）
+## 第 3 次
+  交替测量下推理 P50：FP32 2.82 ms → FP16 1.71 ms（1.65 倍）；端到端 P50：6.25 → 5.13 ms（1.22 倍）

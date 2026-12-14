@@ -1,0 +1,9 @@
+$ python3 tools/compare.py results/trt_fp16_result.txt results/python_bus.txt 810 1080
+
+C++ 5 个框，Python 5 个框
+  类别  0  分数 py 0.890 / cpp 0.891  IoU 0.9962  坐标最大差 0.38 px
+  类别  0  分数 py 0.883 / cpp 0.883  IoU 0.9980  坐标最大差 0.22 px
+  类别  0  分数 py 0.878 / cpp 0.878  IoU 0.9985  坐标最大差 0.19 px
+  类别  5  分数 py 0.843 / cpp 0.844  IoU 0.9992  坐标最大差 0.25 px
+  类别  0  分数 py 0.436 / cpp 0.435  IoU 0.9970  坐标最大差 0.35 px
+坐标最大差 0.38 px → 通过（标准 < 2 px）

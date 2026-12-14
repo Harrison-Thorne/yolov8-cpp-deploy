@@ -1,0 +1,10 @@
+$ ~/venvs/yolo-export/bin/python -m modelopt.onnx.autocast --onnx_path models/yolov8n.onnx --output_path models/yolov8n_fp16.onnx --low_precision_type fp16 --keep_io_types
+
+2026-12-14 00:56:46,326 - [modelopt][onnx] - WARNING - Shared constants were detected and duplicated accordingly.
+2026-12-14 00:56:46,484 - [modelopt][onnx] - INFO - Successfully enabled 1 EPs for ORT: ['CPUExecutionProvider']
+2026-12-14 00:56:46,518 - [modelopt][onnx] - INFO - Running ONNX Runtime to obtain reference outputs (this may take a while)...
+2026-12-14 00:56:47,191 - [modelopt][onnx] - INFO - Skipping node /model.22/Mul_2: reference IO out of range: min=2.894463062286377, max=637.90283203125, absmax=637.90283203125, range=[-512, 512]
+2026-12-14 00:56:47,191 - [modelopt][onnx] - INFO - Skipping node /model.22/Concat_3: reference IO out of range: min=2.894463062286377, max=637.90283203125, absmax=637.90283203125, range=[-512, 512]
+2026-12-14 00:56:47,221 - [modelopt][onnx] - WARNING - Did not find  in value info map! Assuming not castable
+2026-12-14 00:56:48,079 - [modelopt][onnx] - INFO - Converted 231/233 nodes (99.14%) to fp16
+2026-12-14 00:56:48,102 - [modelopt][onnx] - INFO - Converted model saved to models/yolov8n_fp16.onnx

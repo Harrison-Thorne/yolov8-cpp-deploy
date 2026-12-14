@@ -1,0 +1,13 @@
+$ ./build/options
+
+这台机器的逻辑核数：20
+
+① 图优化级别（线程数用默认）
+  ORT_DISABLE_ALL   （不优化） 加载   54 ms | 推理中位数  67.3 ms
+  ORT_ENABLE_BASIC  （基础优化） 加载   25 ms | 推理中位数  62.0 ms
+  ORT_ENABLE_ALL    （全部优化） 加载   54 ms | 推理中位数  52.3 ms
+
+② 线程数（图优化全开）
+  intra_op 线程数 1：推理中位数 176.9 ms
+  intra_op 线程数 2：推理中位数  95.9 ms
+  intra_op 线程数 4：推理中位数  56.2 ms

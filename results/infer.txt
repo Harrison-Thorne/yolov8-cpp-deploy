@@ -1,0 +1,17 @@
+$ ./build/infer models/yolov8n.onnx models/bus.jpg results/ort_result.txt results/ort_result.jpg
+
+加载模型（创建 Session）：90 ms；输入 640×640，80 类
+图片 models/bus.jpg：810×1080
+
+第 1 次：预处理 6.9 ms，推理 65.7 ms，后处理 1.17 ms
+后 10 次平均：预处理 1.9 ms，推理 55.8 ms，后处理 1.15 ms
+
+检测到 5 个目标：
+  类别        | 分数 | x1     y1     x2     y2
+  person      | 0.89 |  670.4  380.6  809.9  879.7
+  person      | 0.88 |  221.7  407.4  343.8  856.2
+  person      | 0.88 |   50.7  397.3  244.4  905.4
+  bus         | 0.84 |   31.5  230.7  801.4  775.8
+  person      | 0.44 |    0.4  549.8   57.8  868.3
+
+已保存 results/ort_result.jpg 和 results/ort_result.txt

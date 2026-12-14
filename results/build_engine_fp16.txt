@@ -1,0 +1,8 @@
+$ ./build/build_engine models/yolov8n_fp16.onnx models/yolov8n_fp16.engine
+
+解析 models/yolov8n_fp16.onnx：303 层，1 个输入，1 个输出
+  输入 "images"  float32  [1, 3, 640, 640]
+  输出 "output0"  float32  [1, 84, 8400]
+
+开始编译（会花一些时间）……
+编译完成：125.1 秒，engine 90.7 MB → models/yolov8n_fp16.engine
