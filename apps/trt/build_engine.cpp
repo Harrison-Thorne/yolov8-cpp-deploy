@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
     if (argc < 3) { std::printf("用法：%s 模型.onnx 输出.engine\n", argv[0]); return 1; }
     const char* onnx_path = argv[1];
     const char* engine_path = argv[2];
-    Logger logger(nvinfer1::ILogger::Severity::kWARNING);   // 最先建、最后毁
+    Logger& logger = global_logger();   // 进程级 logger：比下面所有 TensorRT 对象都活得久
 
     // ① 建造者（builder）：负责「编译」。createInferBuilder(日志)
     TrtPtr<nvinfer1::IBuilder> builder(nvinfer1::createInferBuilder(logger));

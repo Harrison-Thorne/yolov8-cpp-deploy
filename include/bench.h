@@ -33,7 +33,8 @@ inline Stats stats(std::vector<double> v) {
 }
 
 inline void print_stats(const char* name, const Stats& s) {
-    std::printf("  %-26s n=%4zu  均值 %6.1f  标准差 %5.1f  最小 %6.1f  P50 %6.1f  P90 %6.1f  P99 %6.1f  最大 %6.1f\n",
+    // 保留两位小数：GPU 上很多段都在 1 ms 以下，一位小数分不出差别
+    std::printf("  %-26s n=%4zu  均值 %7.2f  标准差 %6.2f  最小 %7.2f  P50 %7.2f  P90 %7.2f  P99 %7.2f  最大 %7.2f\n",
                 name, s.n, s.mean, s.sd, s.min, s.p50, s.p90, s.p99, s.max);
 }
 

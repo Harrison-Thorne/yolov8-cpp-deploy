@@ -60,7 +60,29 @@ int main(int argc, char** argv) {
         CUDA_CHECK(cudaEventSynchronize(b.get()));   // cudaEventSynchronize(事件)：等到这个事件「发生」了
         std::printf("%7.3f ", CudaEvent::ms(a, b));
     }
-    std::printf("\n\n");
+    std::printf("\n");
+
+    // 5 次太少：连续跑 200 次，每一次同时记下三个量 —— 同一次推理，三种量法直接可比
+    //   cpu_enq：CPU 时钟只包住 enqueueV3（写错的量法）
+    //   cpu_sync：CPU 时钟从 enqueueV3 前一直量到 GPU 算完（修好 1）
+    //   gpu_ev：两个 CUDA 事件之间 GPU 上的时间（修好 2）
+    std::vector<double> cpu_enq, cpu_sync, gpu_ev;
+    for (int k = 0; k < 200; ++k) {
+        a.record(s);
+        auto t = Clock::now();
+        det.context()->enqueueV3(s);
+        double enq = ms_since(t);
+        b.record(s);
+        CUDA_CHECK(cudaEventSynchronize(b.get()));
+        cpu_sync.push_back(ms_since(t));
+        cpu_enq.push_back(enq);
+        gpu_ev.push_back(CudaEvent::ms(a, b));
+    }
+    std::printf("   连续 200 次（同一次推理同时记三个量）：\n");
+    print_stats("CPU 时钟只包 enqueueV3", stats(cpu_enq));
+    print_stats("CPU 时钟 + 同步", stats(cpu_sync));
+    print_stats("CUDA 事件", stats(gpu_ev));
+    std::printf("\n");
 
     // ---------- ② 预热：新建一个检测器，看前 8 帧 ----------
     {
@@ -94,14 +116,26 @@ int main(int argc, char** argv) {
     std::printf("  按 P50 折算带宽：H2D 锁页 %.1f GB/s，普通 %.1f GB/s\n",
                 in_mb / stats(h_pin).p50, in_mb / stats(h_pag).p50);
 
-    // ---------- ⑤ FP16 engine ----------
+    // ---------- ⑤ FP16 engine：和 FP32 逐帧交替测量 ----------
+    // 笔记本 GPU 会随负载升降频：FP32 先跑 300 帧、FP16 再跑 300 帧，两段可能处在不同的频率状态，
+    // 加速比在 1.0~2.5 倍之间乱跳（见 docs/pitfalls.md）→ 改成一帧 FP32、一帧 FP16 轮流跑，两边受同样的影响
     if (!fp16.empty()) {
         TrtDetector det16(fp16);
         run(det16, img, 20);
-        Series s16 = run(det16, img, 300);
+        run(det, img, 20);
+        Series a32, a16;
+        for (int k = 0; k < 300; ++k) {
+            Series x = run(det, img, 1), y = run(det16, img, 1);
+            a32.pre.push_back(x.pre[0]); a32.h2d.push_back(x.h2d[0]); a32.infer.push_back(x.infer[0]);
+            a32.d2h.push_back(x.d2h[0]); a32.post.push_back(x.post[0]); a32.total.push_back(x.total[0]);
+            a16.pre.push_back(y.pre[0]); a16.h2d.push_back(y.h2d[0]); a16.infer.push_back(y.infer[0]);
+            a16.d2h.push_back(y.d2h[0]); a16.post.push_back(y.post[0]); a16.total.push_back(y.total[0]);
+        }
         std::printf("\n");
-        print_series("⑤ FP16 engine，锁页内存，300 帧（毫秒）", s16);
-        std::printf("  推理 P50：FP32 %.2f ms → FP16 %.2f ms（%.2f 倍）\n", stats(s32.infer).p50, stats(s16.infer).p50,
-                    stats(s32.infer).p50 / stats(s16.infer).p50);
+        print_series("⑤ FP32 / FP16 逐帧交替各 300 帧 —— FP32（毫秒）", a32);
+        print_series("   FP16（毫秒）", a16);
+        std::printf("  交替测量下推理 P50：FP32 %.2f ms → FP16 %.2f ms（%.2f 倍）；端到端 P50：%.2f → %.2f ms（%.2f 倍）\n",
+                    stats(a32.infer).p50, stats(a16.infer).p50, stats(a32.infer).p50 / stats(a16.infer).p50,
+                    stats(a32.total).p50, stats(a16.total).p50, stats(a32.total).p50 / stats(a16.total).p50);
     }
 }

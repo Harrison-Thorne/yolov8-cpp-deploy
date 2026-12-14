@@ -39,6 +39,13 @@ private:
     Severity min_;
 };
 
+// 整个进程共用一个 logger：TensorRT 11 只认第一个注册的 logger，之后传进来的不同 logger 会被忽略并打印警告
+// 函数内的 static：第一次调用时构造，程序退出时才析构 → 一定比所有 TensorRT 对象活得久
+inline Logger& global_logger() {
+    static Logger logger(nvinfer1::ILogger::Severity::kWARNING);
+    return logger;
+}
+
 // TensorRT 10 起，所有对象都直接用 delete 释放（老教程里的 obj->destroy() 已经删了）
 // → 标准库的 unique_ptr 默认就是 delete，直接用
 template <typename T>

@@ -16,7 +16,7 @@ public:
     explicit TrtDetector(const std::string& engine_path, bool pinned = true) : pinned_(pinned) {
         std::vector<char> blob = read_file(engine_path);
         // createInferRuntime(日志) → IRuntime：负责「加载」已经编译好的 engine
-        runtime_.reset(nvinfer1::createInferRuntime(logger_));
+        runtime_.reset(nvinfer1::createInferRuntime(global_logger()));   // 共用进程级 logger
         // deserializeCudaEngine(字节, 长度) → ICudaEngine：反序列化；engine 是只读的，可以给多个 context 共用
         engine_.reset(runtime_->deserializeCudaEngine(blob.data(), blob.size()));
         if (!engine_) { std::fprintf(stderr, "engine 加载失败（是不是用别的 TensorRT 版本 / 别的 GPU 编译的？）\n"); std::exit(1); }
@@ -101,9 +101,9 @@ public:
 
 private:
     // 声明顺序 = 构造顺序；析构正好反过来（07 课）：
-    //   缓冲区、事件、流 → context → engine → runtime → logger。这正是 TensorRT 要求的释放顺序
+    //   缓冲区、事件、流 → context → engine → runtime。这正是 TensorRT 要求的释放顺序
+    //   logger 是进程级的 static（见 trt_common.h 的 global_logger），比这些对象都活得久
     bool pinned_;                  // 放最前面：构造函数初始化列表里先初始化它（成员按声明顺序初始化）
-    Logger logger_;
     TrtPtr<nvinfer1::IRuntime> runtime_;
     TrtPtr<nvinfer1::ICudaEngine> engine_;
     TrtPtr<nvinfer1::IExecutionContext> context_;
