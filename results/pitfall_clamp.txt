@@ -1,0 +1,21 @@
+# 坐标裁剪的坑：旧版 detector 把坐标裁到 [0, cols-1] × [0, rows-1]，ultralytics 裁到 [0, cols] × [0, rows]
+# 旧版输出：第 16 课原程序 infer（裁到 cols-1）对当前 models/yolov8n.onnx 重新运行的结果
+# 新版输出：本仓库 results/ort_result.txt（裁到 cols，和 yolo_prepost.h 一致）
+
+$ python3 tools/compare.py <旧版 infer 输出> results/python_bus.txt 810 1080
+C++ 5 个框，Python 5 个框
+  类别  0  分数 py 0.890 / cpp 0.890  IoU 0.9934  坐标最大差 0.92 px
+  类别  0  分数 py 0.883 / cpp 0.883  IoU 0.9999  坐标最大差 0.01 px
+  类别  0  分数 py 0.878 / cpp 0.878  IoU 1.0000  坐标最大差 0.01 px
+  类别  5  分数 py 0.843 / cpp 0.843  IoU 0.9999  坐标最大差 0.04 px
+  类别  0  分数 py 0.436 / cpp 0.436  IoU 0.9998  坐标最大差 0.01 px
+坐标最大差 0.92 px → 通过（标准 < 2 px）
+
+$ python3 tools/compare.py results/ort_result.txt results/python_bus.txt 810 1080
+C++ 5 个框，Python 5 个框
+  类别  0  分数 py 0.890 / cpp 0.890  IoU 0.9999  坐标最大差 0.03 px
+  类别  0  分数 py 0.883 / cpp 0.883  IoU 0.9999  坐标最大差 0.01 px
+  类别  0  分数 py 0.878 / cpp 0.878  IoU 1.0000  坐标最大差 0.01 px
+  类别  5  分数 py 0.843 / cpp 0.843  IoU 0.9999  坐标最大差 0.04 px
+  类别  0  分数 py 0.436 / cpp 0.436  IoU 0.9998  坐标最大差 0.01 px
+坐标最大差 0.04 px → 通过（标准 < 2 px）
