@@ -1,8 +1,17 @@
-$ bash -c for i in 1 2 3; do echo "## 第 $i 次"; ./build/timing_trt models/yolov8n_fp32.engine models/yolov8n_fp16.engine 2>&1 | grep -E "交替测量下"; done
+$ bash -c for i in 1 2 3 4 5; do echo "## 第 $i 次"; ./build/timing_trt models/yolov8n_fp32.engine models/yolov8n_fp16.engine 2>&1 | grep -E "交替测量下|P50 汇总"; done
 
 ## 第 1 次
-  交替测量下推理 P50：FP32 2.80 ms → FP16 1.70 ms（1.65 倍）；端到端 P50：6.25 → 5.13 ms（1.22 倍）
+  交替测量下推理 P50：FP32 2.90 ms → FP16 1.85 ms（1.56 倍）；端到端 P50：6.51 → 5.43 ms（1.20 倍）；测量期间 SM 频率 P50 1987 MHz（1935~2047）
+  端到端 P50 汇总：FP32 + CPU 预处理 6.59 ms；FP32 + GPU 预处理 5.14 ms；FP16 + CPU 预处理 5.43 ms；FP16 + GPU 预处理 4.01 ms；测量期间 SM 频率 P50 2047 MHz（2047~2047）
 ## 第 2 次
-  交替测量下推理 P50：FP32 2.82 ms → FP16 1.70 ms（1.66 倍）；端到端 P50：6.26 → 5.16 ms（1.21 倍）
+  交替测量下推理 P50：FP32 4.52 ms → FP16 3.26 ms（1.39 倍）；端到端 P50：8.06 → 6.83 ms（1.18 倍）；测量期间 SM 频率 P50 1695 MHz（1560~2010）
+  端到端 P50 汇总：FP32 + CPU 预处理 7.95 ms；FP32 + GPU 预处理 6.74 ms；FP16 + CPU 预处理 6.81 ms；FP16 + GPU 预处理 5.37 ms；测量期间 SM 频率 P50 1845 MHz（1770~1950）
 ## 第 3 次
-  交替测量下推理 P50：FP32 2.82 ms → FP16 1.71 ms（1.65 倍）；端到端 P50：6.25 → 5.13 ms（1.22 倍）
+  交替测量下推理 P50：FP32 2.92 ms → FP16 1.81 ms（1.61 倍）；端到端 P50：6.53 → 5.41 ms（1.21 倍）；测量期间 SM 频率 P50 1987 MHz（1972~2047）
+  端到端 P50 汇总：FP32 + CPU 预处理 6.59 ms；FP32 + GPU 预处理 5.12 ms；FP16 + CPU 预处理 5.40 ms；FP16 + GPU 预处理 3.95 ms；测量期间 SM 频率 P50 2047 MHz（2040~2047）
+## 第 4 次
+  交替测量下推理 P50：FP32 2.93 ms → FP16 1.82 ms（1.61 倍）；端到端 P50：6.50 → 5.38 ms（1.21 倍）；测量期间 SM 频率 P50 2017 MHz（2017~2040）
+  端到端 P50 汇总：FP32 + CPU 预处理 6.56 ms；FP32 + GPU 预处理 5.12 ms；FP16 + CPU 预处理 5.42 ms；FP16 + GPU 预处理 4.00 ms；测量期间 SM 频率 P50 2040 MHz（2010~2040）
+## 第 5 次
+  交替测量下推理 P50：FP32 2.90 ms → FP16 1.80 ms（1.61 倍）；端到端 P50：6.41 → 5.33 ms（1.20 倍）；测量期间 SM 频率 P50 1980 MHz（1965~2040）
+  端到端 P50 汇总：FP32 + CPU 预处理 6.52 ms；FP32 + GPU 预处理 5.15 ms；FP16 + CPU 预处理 5.35 ms；FP16 + GPU 预处理 3.96 ms；测量期间 SM 频率 P50 2040 MHz（2040~2040）

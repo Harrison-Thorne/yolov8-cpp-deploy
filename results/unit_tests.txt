@@ -1,0 +1,12 @@
+$ ctest --test-dir build --output-on-failure
+
+Internal ctest changing into directory: ~/cpp-lab/yolov8-cpp-deploy/build
+Test project ~/cpp-lab/yolov8-cpp-deploy/build
+    Start 1: prepost
+1/2 Test #1: prepost ..........................   Passed    0.25 sec
+    Start 2: gpu_preprocess
+2/2 Test #2: gpu_preprocess ...................   Passed    0.50 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   0.76 sec

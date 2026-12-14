@@ -1,10 +1,10 @@
 $ ./build/infer models/yolov8n.onnx models/bus.jpg results/ort_result.txt results/ort_result.jpg
 
-加载模型（创建 Session）：90 ms；输入 640×640，80 类
+加载模型（创建 Session）：84 ms；输入 640×640，80 类
 图片 models/bus.jpg：810×1080
 
-第 1 次：预处理 6.9 ms，推理 65.7 ms，后处理 1.17 ms
-后 10 次平均：预处理 1.9 ms，推理 55.8 ms，后处理 1.15 ms
+第 1 次：预处理 6.6 ms，推理 72.6 ms，后处理 1.32 ms
+后 10 次平均：预处理 1.9 ms，推理 62.1 ms，后处理 1.24 ms
 
 检测到 5 个目标：
   类别        | 分数 | x1     y1     x2     y2

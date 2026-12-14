@@ -2,11 +2,11 @@ $ ~/venvs/yolo-export/bin/yolo predict model=models/yolov8n.onnx source=models/b
 
 Ultralytics 8.4.208 🚀 Python-3.12.3 torch-2.15.0+cu132 CUDA:0 (NVIDIA GeForce RTX 3060 Laptop GPU, 6144MiB)
 Loading models/yolov8n.onnx for ONNX Runtime inference...
-[0;93m2026-12-14 01:19:22.316132124 [W:onnxruntime:Default, onnxruntime_pybind_state.cc:855 operator()] No registered plugin EP device found for 'CUDAExecutionProvider' with device_id=0[m
+[0;93m2026-12-14 07:41:24.683004719 [W:onnxruntime:Default, onnxruntime_pybind_state.cc:855 operator()] No registered plugin EP device found for 'CUDAExecutionProvider' with device_id=0[m
 Using ONNX Runtime 1.30.0 with CUDAExecutionProvider
 
 image 1/1 ~/cpp-lab/yolov8-cpp-deploy/models/bus.jpg: 640x640 4 persons, 1 bus, 7.3ms
-Speed: 72.0ms preprocess, 7.3ms inference, 60.1ms postprocess per image at shape (1, 3, 640, 640)
+Speed: 112.6ms preprocess, 7.3ms inference, 73.7ms postprocess per image at shape (1, 3, 640, 640)
 Results saved to [1m~/cpp-lab/yolov8-cpp-deploy/runs/detect/predict[0m
 1 label saved to ~/cpp-lab/yolov8-cpp-deploy/runs/detect/predict/labels
 💡 Learn more at https://docs.ultralytics.com/modes/predict

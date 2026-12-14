@@ -1,17 +1,17 @@
 $ ./build/clocks
 
 ① steady_clock 理论精度 = 1 ns
-   实测最小可分辨间隔 ≈ 29 ns；调用一次 now() 约 32.2 ns
+   实测最小可分辨间隔 ≈ 29 ns；调用一次 now() 约 32.6 ns
 
-② 2 亿次取余求和：结果没人用 0.000 ms；结果被使用 246.2 ms
+② 2 亿次取余求和：结果没人用 0.000 ms；结果被使用 255.8 ms
 
 ③ 同一段代码，两种时钟各量一次
-   sleep 100 ms（还没建检测器） steady_clock  100.4 ms | std::clock()    0.0 ms
-   推理 1 次                       steady_clock   99.3 ms | std::clock()  200.9 ms
-   推理 1 次后立刻 sleep 100 ms steady_clock  199.9 ms | std::clock()  296.7 ms
-   关掉自旋：推理 1 次        steady_clock  112.1 ms | std::clock()  200.8 ms
-   关掉自旋：推理 1 次后 sleep 100 ms steady_clock  208.4 ms | std::clock()  194.0 ms
+   sleep 100 ms（还没建检测器） steady_clock  100.2 ms | std::clock()    0.0 ms
+   推理 1 次                       steady_clock  116.5 ms | std::clock()  234.3 ms
+   推理 1 次后立刻 sleep 100 ms steady_clock  203.5 ms | std::clock()  308.3 ms
+   关掉自旋：推理 1 次        steady_clock  112.2 ms | std::clock()  200.3 ms
+   关掉自旋：推理 1 次后 sleep 100 ms steady_clock  214.2 ms | std::clock()  202.0 ms
 
 ④ 对 50 个框做一次 NMS：
-   单独测 5 次：0.0196 0.0163 0.0126 0.0114 0.0103 ms
-   重复 1000 次取平均：0.0089 ms
+   单独测 5 次：0.0191 0.0168 0.0117 0.0104 0.0102 ms
+   重复 1000 次取平均：0.0097 ms
